@@ -1,0 +1,19 @@
+{
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "PodOOMKilled",
+        "namespace": "production-payments",
+        "pod": "payment-processor-85d7f8b9-x2pz",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "Pod payment-processor-85d7f8b9-x2pz was OOMKilled",
+        "description": "The container exceeded its memory limit and was terminated with exit code 137."
+      }
+    }
+  ]
+}
+

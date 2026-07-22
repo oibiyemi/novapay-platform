@@ -9,10 +9,18 @@ resource "aws_s3_bucket" "novapay_s3" {
   # checkov:skip=CKV2_AWS_62: event notifications already enabled
   # checkov:skip=CKV2_AWS_64: KMS key Policy already defined
   # checkov:skip=CKV_AWS_18: Logging has been enabled
-  bucket              = "${var.project_name}-${var.environment}-novapay"
+  bucket = "${var.project_name}-${var.environment}-novapay"
+
+  # true → deletes bucket even if it contains objects
+  # false → deletion fails if bucket is not empty
+  # lets Terraform clean up objects before deleting the resource
   force_destroy       = var.force_destroy
   object_lock_enabled = true # Required for WORM protection
 
+  # Meta Argument
+  lifecycle {
+    prevent_destroy = true
+  }
 
 
   tags = local.common_tags
@@ -32,9 +40,9 @@ resource "aws_s3_bucket_public_access_block" "novapay_s3_access_block" {
   restrict_public_buckets = true
 }
 
-# =================================
-# BUCKET VERSIONING BLOCK
-# =================================
+# ==============================================
+# BUCKET VERSIONING BLOCK - Defensive mechanism
+# ==============================================
 resource "aws_s3_bucket_versioning" "novapay_s3_versioning" {
   bucket = aws_s3_bucket.novapay_s3.id
 
@@ -83,19 +91,33 @@ resource "aws_kms_alias" "novapay_kms_alias" {
   target_key_id = aws_kms_key.novapay_s3_kms_key.key_id
 }
 
+resource "aws_kms_key_policy" "novapay_kms_policy" {
+  key_id = aws_kms_key.novapay_s3_kms_key.id
+  policy = data.aws_iam_policy_document.kms_policy.json
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "novapay_sse" {
   bucket = aws_s3_bucket.novapay_s3.id
 
 
-  # Using a bucket-level key for SSE-KMS can reduce AWS KMS request costs 
-  # by up to 99 percent by decreasing the request traffic from Amazon S3 to AWS KMS
-  # if we set bucket_key_enabled = true
+  
   rule {
     apply_server_side_encryption_by_default {
       kms_master_key_id = aws_kms_key.novapay_s3_kms_key.arn
       sse_algorithm     = "aws:kms"
 
     }
+    # ====================================================================================
+    # BUCKET-LEVEL KMS CACHING (S3 BUCKET KEY)
+    #
+    # How it works: Instead of S3 making a costly KMS API call (GenerateDataKey/Decrypt)
+    # for every single object read/write, S3 requests a single temporary bucket-level key 
+    # from KMS and caches it. 
+    #
+    # Impact: Reduces KMS API request volume and billing costs by up to 99% for high-throughput
+    # workloads while remaining completely transparent to developers.
+    # ====================================================================================
+
     bucket_key_enabled = true
   }
 }

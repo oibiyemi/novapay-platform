@@ -6,6 +6,8 @@ git add terraform/modules/s3/s3.tf
 git commit -m "feat: add SSE-KMS encryption with key rotation"
 
 # 3. Before pushing, sync with main
+# git fetch origin downloads the latest updates from the remote repository without altering your current 
+# working files, and git rebase origin/main smoothly applies your local commits on top of those latest changes, # keeping your history clean and linear
 git fetch origin
 git rebase origin/main
 

@@ -17,6 +17,7 @@ terraform {
     region         = "ca-central-1"
     encrypt        = true
     dynamodb_table = "novapay-dev-table"
+    use_lockfile = true
   }
 }
 
