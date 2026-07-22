@@ -5,13 +5,13 @@ data "aws_caller_identity" "current" {}
 
 
 
-# ======================================================
+# ==============================================================
 # DATASOURCE BLOCK - Oaccount_idC IAM Permission Policy Document
-# ======================================================
+# ===============================================================
 data "aws_iam_policy_document" "github_web_identity_policy_doc" {
   statement {
     sid = "1"
-
+    effect = "Allow"
     actions = [
       # ---------- S3 ----------
       "s3:GetObject",

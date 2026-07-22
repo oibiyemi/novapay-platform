@@ -34,7 +34,7 @@ jobs:
         - name: 3. Setup Terraform
           uses: hashicorp/setup-terraform@v4
           with:
-             terraform_version: "1.2.8"
+             terraform_version: "1.5.0
         
         - name: 4. Terraform Init
           working-directory: terraform/environments/dev
@@ -71,22 +71,24 @@ jobs:
           uses: aws-actions/configure-aws-credentials@v6
           with:
             aws-region: ca-central-1
-            # gh secret set IAM_ROLE_TO_ASSUME \
-            # --body "arn:aws:iam::<ACCOUNT_ID>:role/novapay-dev-github-actions-role" \
-            # --repo <your-user>/novapay-platform
             role-to-assume: ${{ secrets.IAM_ROLE_TO_ASSUME }}
             role-duration-seconds: 900
             role-session-name: OpenIDConnectSession
 
-        - name: 10. Terraform Init
+        - name: 10. Setup Terraform
+          uses: hashicorp/setup-terraform@v4
+          with:
+            terraform_version: "1.2.8"
+
+        - name: 11. Terraform Init
           working-directory: terraform/environments/dev
           run: terraform init 
 
-        - name: 11. Terraform Plan
+        - name: 12. Terraform Plan
           working-directory: terraform/environments/dev
-          run: terraform plan 
+          run: terraform plan
 
-        - name: 12. Terraform Apply
+        - name: 13. Terraform Apply
           working-directory: terraform/environments/dev
           run: terraform apply -auto-approve
 

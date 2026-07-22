@@ -37,3 +37,15 @@ variable "github_username" {
 }
 
 
+variable "vpc_cidr" {
+  type        = string
+  description = "Defines the IP address range for VPC."
+}
+
+
+variable "tenancy" {
+  description = "The tenancy for the VPC"
+  type        = string
+  default     = "default"
+}
+

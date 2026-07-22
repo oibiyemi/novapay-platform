@@ -1,0 +1,41 @@
+name: Automated Drift Detection
+
+on:
+    schedule:
+        - cron: "30 0 * * 1-5"
+          timezone: "America/New_York"
+
+permissions:
+    id-token: write
+    contents: read
+
+
+jobs:
+    drift-scanner:
+        name: drift detector
+        runs-on: ubuntu-latest
+        steps:
+        - name: 1.Checkout
+          uses: actions/checkout@4 
+
+        - name: 2.Configure AWS Credentials
+          uses: aws-actions/configure-aws-credentials@4
+          with: 
+            region: "ca-central-1"
+            role-session-name: OpenIDConnectSession
+            role-to-assume: ${{ secrets.OIDC_IAM_ROLE }}
+            role-duration-seconds: 300
+        - name: 3.Setup Terraform
+          uses: hashicorp/setup-terraform@v4
+          with:
+                terraform_version: "1.14.6"
+
+        - name: 4. Terraform Init
+          working-directory: terraform/environments/dev
+          run: terraform init 
+          
+        - name: 5.Drift Scan
+          run: |
+                terraform plan -detailed-exitcode
+
+

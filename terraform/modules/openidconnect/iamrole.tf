@@ -15,14 +15,17 @@ resource "aws_iam_role" "github_web_identity_role" {
       {
         "Effect" : "Allow",
         "Action" : "sts:AssumeRoleWithWebIdentity",
+        # You are telling AWS: "Only trust tokens signed by this specific OIDC Provider (the ARN)."
         "Principal" : {
           "Federated" : "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com"
         },
         "Condition" : {
+          # Confirms GitHub issued this token specifically for AWS STS.
           "StringEquals" : {
             "token.actions.githubusercontent.com:aud" : [
             "sts.amazonaws.com"]
           },
+          # GitHub issued this token from the correct repo + branch
           "StringLike" : {
             "token.actions.githubusercontent.com:sub" : [
             "repo:${var.github_username}/${var.repo_name}:ref:refs/heads/main"]
@@ -63,3 +66,10 @@ resource "aws_iam_policy_attachment" "github_web_identity_policy_attach" {
   roles      = [aws_iam_role.github_web_identity_role.name]
   policy_arn = aws_iam_policy.github_web_identity_policy.arn
 }
+
+
+
+
+
+
+

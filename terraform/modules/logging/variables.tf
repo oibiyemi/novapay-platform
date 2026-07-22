@@ -35,7 +35,6 @@ variable "region" {
 
 
 
-
 variable "force_destroy" {
   description = "Can we delete this bucket even if it has files?"
   type        = bool

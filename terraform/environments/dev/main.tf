@@ -1,5 +1,3 @@
-
-
 # =====================
 # S3 MODULE
 # =====================
@@ -44,3 +42,21 @@ module "openidconnect" {
   repo_name       = var.repo_name
   github_username = var.github_username
 }
+
+
+
+# =====================
+# VPC MODULE
+# =====================
+
+module "vpc" {
+  source = "../../modules/vpc"
+
+  project_name  = var.project_name
+  environment   = var.environment
+  region        = var.region
+  vpc_cidr      = var.vpc_cidr
+  tenancy       = var.tenancy
+
+}
+
