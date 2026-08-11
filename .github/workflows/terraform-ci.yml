@@ -1,96 +1,211 @@
 name: Terraform Security & Deployment
 
+# -----------------------------------------------------------------------------
+# WORKFLOW TRIGGERS
+# -----------------------------------------------------------------------------
 on:
-  workflow_dispatch:
-  pull_request:    # ← GATE: scan before merge
+
+  workflow_dispatch: # Allows manual trigger from GitHub UI
+  pull_request:      # Run this entire workflow whenever someone opens or updates a Pull Request
     paths: ["terraform/**"]
-    branches: [ main ]    
-  push:            # ← DEPLOY: apply after merge
-    branches: [ main ]
+    branches: [main]
+  push:
+    branches: [main]
     paths: ["terraform/**"]
+
 permissions:
-  id-token: write   # This is required for requesting the JWT
-  contents: read    # This is required for actions/checkout
+  id-token: write      # Required for AWS OIDC authentication
+  contents: read       # Required to checkout code
+  pull-requests: write # Grants the role permission to write updates and comments within the repo
 
-jobs:    
-    validate:
-      name: Static Analysis & Security
-      runs-on: ubuntu-latest
-      steps:
-        - name: 1. Checkout Code
-          uses: actions/checkout@v4
-        
-        - name: 2. Configure AWS credentials
-          uses: aws-actions/configure-aws-credentials@v6
-          with:
-            aws-region: ca-central-1
-            # gh secret set IAM_ROLE_TO_ASSUME \
-            # --body "arn:aws:iam::<ACCOUNT_ID>:role/novapay-dev-github-actions-role" \
-            # --repo <your-user>/novapay-platform
-            role-to-assume: ${{ secrets.IAM_ROLE_TO_ASSUME }}
-            role-duration-seconds: 900
-            role-session-name: OpenIDConnectSession
+env:
+  TF_VERSION: "1.10.5" # Pinned Terraform version across all jobs
 
-        - name: 3. Setup Terraform
-          uses: hashicorp/setup-terraform@v4
-          with:
-             terraform_version: "1.5.0
-        
-        - name: 4. Terraform Init
-          working-directory: terraform/environments/dev
-          run: terraform init 
+jobs:
+  # ===========================================================================
+  # JOB 1: VALIDATE (Static Analysis & Security Scans)
+  # ===========================================================================
+  validate:
+    name: Static Analysis & Security
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # Run checks concurrently across all environment directories
+        working-directory: [
+          "terraform/environments/management",
+          "terraform/environments/security",
+          "terraform/environments/dev"
+        ]
+    steps:
+      # Step 1: Pull repository code into runner
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-        - name: 5. Terraform Format
-          run: terraform fmt -check -recursive terraform/
-        
-        - name: 6. Terraform Validate
-          working-directory: terraform/environments/dev
-          run: terraform validate 
+      # Step 2: Install specified Terraform version
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
 
-        - name: 7. Checkov Scan
-          uses: bridgecrewio/checkov-action@v12
-          with:
-           directory: terraform/
-           framework: terraform
-           soft_fail: false
-           quiet: true
-           output_format: cli
-            
-    # Deploy Job    
-    deploy:
-      name: "AWS Deployment"
-      runs-on: ubuntu-latest
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-      needs: [validate]
+      # Step 3: Ensure all HCL files are properly formatted (run once globally)
+      - name: Terraform Format Check (all)
+        run: terraform fmt -check -recursive terraform/
+        # Prevents a -recursive terraform/ check across the entire terraform/ multiple(3) times.
+        if: strategy.job-index == 0  
 
-      steps:
-        - name: 8. Checkout Code
-          uses: actions/checkout@v4
+      # Step 4: Initialize Terraform WITHOUT backend (faster, no remote state lock needed for validation)
+      - name: Terraform Init
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform init -backend=false
 
-        - name: 9. Configure AWS credentials
-          uses: aws-actions/configure-aws-credentials@v6
-          with:
-            aws-region: ca-central-1
-            role-to-assume: ${{ secrets.IAM_ROLE_TO_ASSUME }}
-            role-duration-seconds: 900
-            role-session-name: OpenIDConnectSession
+      # Step 5: Check syntax and internal consistency of configuration
+      - name: Terraform Validate
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform validate
 
-        - name: 10. Setup Terraform
-          uses: hashicorp/setup-terraform@v4
-          with:
-            terraform_version: "1.2.8"
+      # Step 6: Setup TFLint for best practices and error catching & Static Code analysis
+      - name: TFLint Setup
+        uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: latest
+      
+      # Step 7: Run TFLint and export findings to JSON
+      - name: TFLint Run and Output File
+        run: |
+          tflint --init --chdir=${{ matrix.working-directory }}
+          ENV_NAME=$(basename ${{ matrix.working-directory }}) 
+          tflint --format json --chdir=${{ matrix.working-directory }} > tflint-${ENV_NAME}.json || true
+      
+      # Step 8: Save lint reports as workflow artifacts
+      - name: Upload TFLint Results
+        uses: actions/upload-artifact@v4
+        with:
+          # # 1. The Artifact Name (What shows up in the GitHub UI download list)
+          name: tflint-results-${ENV_NAME}
+          # Wildcard (*) collects all environment JSON reports generated by the matrix:
+          # (tflint-management.json, tflint-security.json, tflint-dev.json)
+          path: tflint-*.json
 
-        - name: 11. Terraform Init
-          working-directory: terraform/environments/dev
-          run: terraform init 
+      # Step 9: Run Checkov for cloud security posture and compliance checks
+      - name: Checkov Scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform/
+          framework: terraform
+          soft_fail: false
+          quiet: true
+          output_format: cli
 
-        - name: 12. Terraform Plan
-          working-directory: terraform/environments/dev
-          run: terraform plan
+  # ===========================================================================
+  # JOB 2: PLAN (Generates execution plans and posts summaries)
+  # Since the validate job ran on a separate runner, we must define the matrix
+  # strategy once again and checkout the code again in the plan job , configure credentials
+  # So 
+  # ===========================================================================
+  plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    needs: [validate] # Only runs if validation passes successfully
+    strategy:
+      matrix:
+        working-directory: [
+          "terraform/environments/management",
+          "terraform/environments/security",
+          "terraform/environments/dev"
+        ]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
-        - name: 13. Terraform Apply
-          working-directory: terraform/environments/dev
-          run: terraform apply -auto-approve
+      # Step 1: Securely assume AWS role via OIDC (Passwordless authentication)
+      # Grant Terrform the Necessary AWS access to Check the Remote  state and map out a Plan
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ca-central-1
+          role-to-assume: ${{ secrets.IAM_ROLE_TO_ASSUME }}
+          role-duration-seconds: 900
+          role-session-name: OpenIDConnectSession
 
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
 
+      # Step 2: Full init with remote state configured
+      - name: Terraform Init
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform init
 
+      # Step 3: Generate binary plan file to guarantee exact apply execution later
+      - name: Terraform Plan
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform plan -out=tfplan-${{ matrix.working-directory }}.tfplan
+
+      # Step 4: Save binary plan as an artifact so the deploy job can use it
+      - name: Upload Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ matrix.working-directory }}
+          path: ${{ matrix.working-directory }}/tfplan-*.tfplan
+
+      # Step 5: Append plain-text execution plan directly into GitHub PR summary
+      - name: Comment Plan on PR
+        if: github.event_name == 'pull_request'
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+        run: |
+          echo "### Terraform Plan — ${{ matrix.working-directory }}" >> $GITHUB_STEP_SUMMARY
+          terraform show -no-color tfplan-${{ matrix.working-directory }}.tfplan >> $GITHUB_STEP_SUMMARY
+
+  # ===========================================================================
+  # JOB 3: DEPLOY (Applies infrastructure changes to AWS)
+  # ===========================================================================
+  deploy:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+    # Safety Gate: Only applies automatically on merges/pushes directly to 'main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [validate, plan]
+    strategy:
+      matrix:
+        # CRITICAL ORDERING: Management creates org, then security, then dev
+        working-directory: [
+          "terraform/environments/management",
+          "terraform/environments/security",
+          "terraform/environments/dev"
+        ]
+      max-parallel: 1  # Strictly sequential (Management finishes completely before Security starts)
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ca-central-1
+          role-to-assume: ${{ secrets.IAM_ROLE_TO_ASSUME }}
+          role-duration-seconds: 900
+          role-session-name: OpenIDConnectSession
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Init
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform init
+
+      # Step 1: Retrieve the exact binary plan generated in the previous job
+      - name: Download Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ matrix.working-directory }}
+          path: ${{ matrix.working-directory }}
+
+      # Step 2: Apply the pre-verified plan without interactive prompts
+      - name: Terraform Apply
+        working-directory: ${{ matrix.working-directory }}
+        run: terraform apply -auto-approve tfplan-${{ matrix.working-directory }}.tfplan

@@ -1,0 +1,39 @@
+# The Argo CD Application CRD acts as the control plane link between
+# the Git repository (source of truth) and the target Kubernetes cluster.
+# It defines what Argo CD should deploy and where it should be deployed.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  # Name of the Argo CD Application Resource
+  name: remediation-service
+  namespace: argocd
+spec:
+  # Argo CD Project = secured folder for applications.
+  # Defines deployment guardrails: allowed repos, clusters, namespaces, and resources.
+  project: default
+  source:
+    # Git repository containing the desired state
+    repoURL: https://github.com/oibiyemi/novapay-platform.git
+    # Branch, tag or commit to deploy
+    # Production commonly pins to a branch (main), tag or commit instead of HEAD
+    targetRevision: feature/landing-zone-organizations
+    # Path to the Helm chart
+    path: helm-charts/remediation-service
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    # Deploy to the in-cluster Kubernetes API
+    server: https://kubernetes.default.svc
+    # Target namespace
+    namespace: remediation
+  syncPolicy:
+    automated:
+      # Delete resources removed from Git
+      prune: true
+      # Automatically correct configuration drift when the live cluster state
+      # differs from the desired state stored in Git (for example, manual kubectl changes)
+      selfHeal: true
+    syncOptions:
+      # Create the namespace if it doesn't already exist
+      - CreateNamespace=true
