@@ -1,7 +1,15 @@
 #  Organization Resource Block (Creates the root within the org)
 
 resource "aws_organizations_organization" "org" {
-  # Grants trusted access to native AWS security tools (CloudTrail, Config, GuardDuty, Security Hub)
+  # Enables trusted integration with AWS security services
+  # (CloudTrail, Config, GuardDuty, Security Hub).
+  #
+  # Think of AWS Organizations as the door:
+  # when these AWS services knock, aws_service_access_principals
+  # allows them to integrate with the organization.
+  #
+  # NOTE: This does not give these services access to all resources.
+  # It only enables organization-level integration.
   aws_service_access_principals = [
     "cloudtrail.amazonaws.com",
     "config.amazonaws.com",

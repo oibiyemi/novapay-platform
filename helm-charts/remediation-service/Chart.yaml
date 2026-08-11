@@ -1,0 +1,13 @@
+apiVersion: v2
+name: remediation-service
+description: NovaPay AI-assisted infrastructure remediation agent
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - argocd
+  - kubernetes
+  - remediation
+maintainers:
+  - name: shola
+    email: shola.ibiyemi1@gmail.com

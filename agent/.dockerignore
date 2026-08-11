@@ -1,0 +1,18 @@
+venv
+scripts
+tests
+**/__pycache__
+.git
+.env
+.env.*
+*.pem
+*.key
+credentials*
+ .github 
+ .vscode
+ .idea
+ *.md
+ .pytest_cache
+ .mypy_cache
+ *.egg-info
+ *.log
