@@ -149,16 +149,19 @@ jobs:
           name: tfplan-${{ matrix.working-directory }}
           path: ${{ matrix.working-directory }}/tfplan-*.tfplan
 
-      # Step 5: Append plain-text execution plan directly into GitHub PR summary
-      - name: Comment Plan on PR
+      # Step 5: Append formatted plan into GitHub Actions Job Summary (FIXED)
+      - name: Publish Plan to Job Summary
         if: github.event_name == 'pull_request'
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
+        working-directory: ${{ matrix.working-directory }}
         run: |
-          echo "### Terraform Plan — ${{ matrix.working-directory }}" >> $GITHUB_STEP_SUMMARY
-          terraform show -no-color tfplan-${{ matrix.working-directory }}.tfplan >> $GITHUB_STEP_SUMMARY
-
+          ENV_NAME=$(basename ${{ matrix.working-directory }})
+          echo "### 🚀 Terraform Plan — \`${ENV_NAME}\`" >> $GITHUB_STEP_SUMMARY
+          echo '<details><summary>Click to expand plan</summary>' >> $GITHUB_STEP_SUMMARY
+          echo '' >> $GITHUB_STEP_SUMMARY
+          echo '```hcl' >> $GITHUB_STEP_SUMMARY
+          terraform show -no-color tfplan-${ENV_NAME}.tfplan >>$GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo '</details>' >> $GITHUB_STEP_SUMMARY
   # ===========================================================================
   # JOB 3: DEPLOY (Applies infrastructure changes to AWS)
   # ===========================================================================
