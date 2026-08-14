@@ -3,7 +3,7 @@ replicaCount: 3
 image:
   repository: novapay/remediation-service
   pullPolicy: IfNotPresent
-  tag: "1.0.2"
+  tag: "1.0.5"
 imagePullSecrets: []
 # This is to override the chart name.
 nameOverride: ""
